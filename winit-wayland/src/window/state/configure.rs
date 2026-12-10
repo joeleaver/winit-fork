@@ -254,6 +254,19 @@ impl WindowState {
         resized
     }
 
+    /// Whether the compositor last configured this toplevel as `suspended`: not visible
+    /// at all (minimized, on another workspace, fully covered), so frame callbacks stop
+    /// (`xdg_toplevel` version 6). `false` before the first configure, and for a popup or
+    /// a layer surface, which have no such state.
+    pub fn is_suspended(&self) -> bool {
+        match &self.window {
+            WindowType::Window { last_configure, .. } => last_configure
+                .as_ref()
+                .is_some_and(|configure| configure.state.contains(XdgWindowState::SUSPENDED)),
+            WindowType::Popup { .. } | WindowType::Layer { .. } => false,
+        }
+    }
+
     /// Update the last-received configure and resize if necessary.
     ///
     /// Used for surfaces backed by an `xdg_toplevel` (unlike `Popup`, handled by

@@ -69,6 +69,11 @@ pub(crate) struct WindowState {
     pub ime_state: ImeState,
     pub ime_capabilities: Option<ImeCapabilities>,
 
+    /// Whether `WindowEvent::Occluded(true)` was last sent because the window was minimized
+    /// (`WM_SIZE` with `SIZE_MINIMIZED`), so the restore sends `Occluded(false)` once
+    /// (rinch#3328).
+    pub minimized_occluded: bool,
+
     // Used by WM_NCACTIVATE, WM_SETFOCUS and WM_KILLFOCUS
     pub is_active: bool,
     pub is_focused: bool,
@@ -206,6 +211,7 @@ impl WindowState {
             current_theme,
             preferred_theme,
             window_flags: WindowFlags::empty(),
+            minimized_occluded: false,
 
             window_type: attributes.window_type,
             anchored: matches!(attributes.window_type, WindowType::Popup)

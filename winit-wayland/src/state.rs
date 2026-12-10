@@ -13,6 +13,7 @@ use sctk::reexports::client::globals::GlobalList;
 use sctk::reexports::client::protocol::wl_output::WlOutput;
 use sctk::reexports::client::protocol::wl_surface::WlSurface;
 use sctk::reexports::client::{Connection, Proxy, QueueHandle};
+use sctk::reexports::csd_frame::WindowState as XdgWindowState;
 use sctk::registry::{ProvidesRegistryState, RegistryState};
 use sctk::seat::SeatState;
 use sctk::seat::pointer::ThemedPointer;
@@ -358,11 +359,22 @@ impl WinitState {
             self.window_compositor_updates.len() - 1
         };
 
-        // Populate the configure to the window.
-        self.window_compositor_updates[index].resized |= window
-            .lock()
-            .unwrap()
-            .configure_xdg_toplevel(configure, &self.shm, &self.subcompositor_state);
+        // Populate the configure to the window. A change of the `suspended` state is the
+        // window becoming (in)visible, reported as `Occluded` (rinch#3328): the compositor
+        // stops frame callbacks while it is set, so an app animating on its own clock should
+        // stop too. The first configure reports it only when the window starts suspended.
+        let suspended = configure.state.contains(XdgWindowState::SUSPENDED);
+        let mut window = window.lock().unwrap();
+        let was_suspended = window.is_suspended();
+        self.window_compositor_updates[index].resized |=
+            window.configure_xdg_toplevel(configure, &self.shm, &self.subcompositor_state);
+        drop(window);
+        if suspended != was_suspended {
+            self.window_events_sink
+                .lock()
+                .unwrap()
+                .push_window_event(WindowEvent::Occluded(suspended), window_id);
+        }
 
         // NOTE: configure demands wl_surface::commit, however winit doesn't commit on behalf of
         // the users, since it can break a lot of things, thus it'll ask users to redraw instead.

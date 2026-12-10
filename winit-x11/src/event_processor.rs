@@ -24,8 +24,8 @@ use x11_dl::xinput2::{
 use x11_dl::xlib::{
     self, Display as XDisplay, Window as XWindow, XAnyEvent, XClientMessageEvent, XConfigureEvent,
     XDestroyWindowEvent, XEvent, XExposeEvent, XKeyEvent, XMapEvent, XPropertyEvent,
-    XReparentEvent, XSelectionEvent, XSelectionRequestEvent, XVisibilityEvent, XkbAnyEvent,
-    XkbStateRec,
+    XReparentEvent, XSelectionEvent, XSelectionRequestEvent, XUnmapEvent, XVisibilityEvent,
+    XkbAnyEvent, XkbStateRec,
 };
 use x11rb::CURRENT_TIME;
 use x11rb::protocol::sync::{ConnectionExt, Int64};
@@ -195,6 +195,7 @@ impl EventProcessor {
             xlib::ConfigureNotify => self.configure_notify(xev.as_ref(), app),
             xlib::ReparentNotify => self.reparent_notify(xev.as_ref()),
             xlib::MapNotify => self.map_notify(xev.as_ref(), app),
+            xlib::UnmapNotify => self.unmap_notify(xev.as_ref(), app),
             xlib::DestroyNotify => self.destroy_notify(xev.as_ref(), app),
             xlib::PropertyNotify => self.property_notify(xev.as_ref(), app),
             xlib::VisibilityNotify => self.visibility_notify(xev.as_ref(), app),
@@ -1047,6 +1048,23 @@ impl EventProcessor {
         // sent.
         let focus = self.with_window(window, |window| window.has_focus()).unwrap_or_default();
         app.window_event(&self.target, window_id, WindowEvent::Focused(focus));
+
+        // Mapped (again, after `unmap_notify`): it can be seen. A `VisibilityNotify` follows
+        // if it is fully obscured all the same (rinch#3328).
+        if self.with_window(window, |_| ()).is_some() {
+            app.window_event(&self.target, window_id, WindowEvent::Occluded(false));
+        }
+    }
+
+    /// The window was unmapped: iconified (minimized, which ICCCM does by unmapping) or hidden.
+    /// An unmapped window gets no `VisibilityNotify`, so this is the only word that it cannot
+    /// be seen (rinch#3328).
+    fn unmap_notify(&self, xev: &XUnmapEvent, app: &mut dyn ApplicationHandler) {
+        let window = xev.window as xproto::Window;
+        if self.with_window(window, |_| ()).is_none() {
+            return;
+        }
+        app.window_event(&self.target, mkwid(window), WindowEvent::Occluded(true));
     }
 
     fn destroy_notify(&self, xev: &XDestroyWindowEvent, app: &mut dyn ApplicationHandler) {
